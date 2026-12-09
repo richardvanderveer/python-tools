@@ -14,7 +14,7 @@ from __future__ import annotations
 
 # ── Watermerk ─────────────────────────────────────────────────
 __author__    = "Richard van der Veer" 
-__version__   = "2.3.3" 
+__version__   = "2.3.4" 
 __build__     = "2026-09-03"
 __copyright__ = "© 2026 Richard van der Veer — github.com/richardvanderveer"
 __watermark__ = "RVDV-TRANSCRIBE-2026-PYTHON-TOOLS"
@@ -275,7 +275,7 @@ class ConfigManager:
         "max_speakers":  "auto",
         "diarize_model": "Nauwkeurig (aanbevolen)",
         "cpu_percent":   "75",
-        "vad_mode":      "auto",
+        "vad_mode":      "uit",
     }
 
     def __init__(self) -> None:
@@ -551,9 +551,9 @@ MODE_LABELS = {
 # (zichtbaar als ontbrekende stukken in het transcript). Deze instelling
 # maakt dat aanpasbaar zonder dat de gebruiker een vad_mode hoeft te kennen.
 VAD_LABELS = {
-    "auto":     "Automatisch (aanbevolen)",
+    "auto":     "Automatisch (sneller, kan stukken missen)",
     "gevoelig": "Gevoelig (bij zachte/vlakke opnames)",
-    "uit":      "Uit (transcribeer alles, ook stiltes)",
+    "uit":      "Uit (aanbevolen, meest volledig)",
 }
 
 SPEAKER_TIPS = """Tips voor een optimaal resultaat
