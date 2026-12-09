@@ -6,7 +6,7 @@ Verzameling van Python desktop tools voor Windows 11.
 
 | App | Omschrijving | Versie |
 |-----|-------------|--------|
-| AudioForge | Audio converter en editor met waveform visualisatie | v2.1.2 |
+| AudioForge | Audio editor voor lange opnamen: knippen, stiltes verwijderen (spraakdetectie) en optimaliseren voor transcriptie | v3.1.2 |
 | Transcribe | Lokale audio/video transcriptie met AI (faster-whisper + pyannote) | v2.0.1 |
 | OCR Pro | OCR tool voor afbeeldingen en PDF naar tekst/docx/xlsx/pptx | v1.3.0 |
 
@@ -16,6 +16,11 @@ Download de kant-en-klare `.exe` via GitHub Releases.
 Geen Python-installatie vereist.
 
 ## Vereisten per app
+
+### AudioForge
+Zet `ffmpeg.exe`, `ffprobe.exe` en `ffplay.exe` naast `AudioForge.exe`
+(download: https://ffmpeg.org/download.html).
+Het spraakdetectiemodel (Silero VAD) en onnxruntime zitten in de exe.
 
 ### OCR Pro
 OCR Pro vereist twee externe tools die eenmalig geïnstalleerd moeten worden:
@@ -59,7 +64,7 @@ GitHub Actions bouwt automatisch de release exe.
 
 ```
 python-tools/
-  audioforge/       ← AudioForge broncode + spec + ico
+  audioforge/       ← AudioForge broncode + spec + ico + spraakmodel (silero_vad_v6.onnx)
   transcribe/       ← Transcribe broncode + spec + ico
   ocr/              ← OCR Pro broncode + spec + ico + hook
   .github/

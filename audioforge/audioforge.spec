@@ -1,21 +1,25 @@
 # -*- mode: python ; coding: utf-8 -*-
-# AudioForge 3.1 – meegebundeld: tkdnd (drag-drop), onnxruntime + Silero-spraakmodel
+# AudioForge 3.1.2 – meegebundeld: tkdnd (drag-drop), onnxruntime-runtime + Silero-spraakmodel
 # (stiltes zoeken) en het icoon. Lokaal: AudioForge.spec; in de monorepo: audioforge.spec.
-from PyInstaller.utils.hooks import collect_all
+from PyInstaller.utils.hooks import collect_all, collect_dynamic_libs
 
 dnd_datas, dnd_binaries, dnd_hidden = collect_all('tkinterdnd2')
-ort_datas, ort_binaries, ort_hidden = collect_all('onnxruntime')
+# Alleen de runtime-bibliotheken van onnxruntime: collect_all zou via onnxruntime.transformers/
+# tools ook torch, transformers, scipy enz. meenemen als die op de pc staan (exe 300+ MB).
+ort_binaries = collect_dynamic_libs('onnxruntime')
 
 a = Analysis(
     ['audio_converter.py'],
     pathex=[],
     binaries=dnd_binaries + ort_binaries,
-    datas=dnd_datas + ort_datas + [('audioconvert.ico', '.'), ('silero_vad_v6.onnx', '.')],
-    hiddenimports=dnd_hidden + ort_hidden + ['tkinterdnd2', 'onnxruntime'],
+    datas=dnd_datas + [('audioconvert.ico', '.'), ('silero_vad_v6.onnx', '.')],
+    hiddenimports=dnd_hidden + ['tkinterdnd2', 'onnxruntime', 'onnxruntime.capi._pybind_state'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=['torch', 'torchvision', 'torchaudio', 'torchgen', 'transformers', 'sympy', 'scipy',
+              'onnx', 'onnxruntime.transformers', 'onnxruntime.tools', 'onnxruntime.quantization',
+              'tensorflow', 'pandas', 'matplotlib', 'IPython'],   # nooit gebruikt door AudioForge
     noarchive=False,
     optimize=0,
 )
