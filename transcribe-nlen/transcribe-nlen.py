@@ -14,7 +14,7 @@ from __future__ import annotations
 
 # ── Watermerk ─────────────────────────────────────────────────
 __author__    = "Richard van der Veer" 
-__version__   = "2.3.2" 
+__version__   = "2.3.3" 
 __build__     = "2026-09-03"
 __copyright__ = "© 2026 Richard van der Veer — github.com/richardvanderveer"
 __watermark__ = "RVDV-TRANSCRIBE-2026-PYTHON-TOOLS"
@@ -693,13 +693,27 @@ class TranscribeWorker:
                                    speech_pad_ms=400)
             else:
                 vad_params = dict(min_silence_duration_ms=500)
+            use_word_ts = (self.output_mode in ("2", "3", "4"))
             segments_gen, info = fw_model.transcribe(
                 tmp_wav,
                 language=lang,
                 beam_size=5,
-                word_timestamps=(self.output_mode in ("2", "3", "4")),
+                word_timestamps=use_word_ts,
                 vad_filter=use_vad,
                 vad_parameters=vad_params if use_vad else {},
+                # Voorkomt dat Whisper op onduidelijke/stille stukken in een
+                # herhaallus van dezelfde (verzonnen) zin terechtkomt: zonder
+                # dit decodeert elk blok van ~30s mede op basis van de tekst
+                # van het vorige blok, waardoor een onzin-zin (bv. "Dank u
+                # wel." bij stilte/ruis) als context doorwerkt en zichzelf
+                # blijft herhalen. Geen gebruikerskeuze nodig: er is geen
+                # scenario waarin je deze herhaallus juist zou willen.
+                condition_on_previous_text=False,
+                # Extra vangnet (alleen met word_timestamps mogelijk): bij
+                # een vermoede hallucinatie tijdens een stil/onduidelijk stuk
+                # van >2s wordt dat stuk overgeslagen i.p.v. opgevuld met
+                # verzonnen tekst.
+                hallucination_silence_threshold=2.0 if use_word_ts else None,
             )
             detected_lang = info.language
             log.info("Taal gedetecteerd: %s (%.0f%%)",
