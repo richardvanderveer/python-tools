@@ -1,18 +1,17 @@
 # -*- mode: python ; coding: utf-8 -*-
+# AudioForge 3.1 – meegebundeld: tkdnd (drag-drop), onnxruntime + Silero-spraakmodel
+# (stiltes zoeken) en het icoon. Lokaal: AudioForge.spec; in de monorepo: audioforge.spec.
 from PyInstaller.utils.hooks import collect_all
 
-datas = [('audioconvert.ico', '.')]
-binaries = []
-hiddenimports = ['sounddevice', 'soundfile', 'cffi', 'numpy']
-tmp_ret = collect_all('tkinterdnd2')
-datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
+dnd_datas, dnd_binaries, dnd_hidden = collect_all('tkinterdnd2')
+ort_datas, ort_binaries, ort_hidden = collect_all('onnxruntime')
 
 a = Analysis(
     ['audio_converter.py'],
     pathex=[],
-    binaries=binaries,
-    datas=datas,
-    hiddenimports=hiddenimports,
+    binaries=dnd_binaries + ort_binaries,
+    datas=dnd_datas + ort_datas + [('audioconvert.ico', '.'), ('silero_vad_v6.onnx', '.')],
+    hiddenimports=dnd_hidden + ort_hidden + ['tkinterdnd2', 'onnxruntime'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -33,7 +32,8 @@ exe = EXE(
     bootloader_ignore_signals=False,
     strip=False,
     upx=True,
-    upx_exclude=[],
+    upx_exclude=['onnxruntime.dll', 'onnxruntime_providers_shared.dll',
+                 'onnxruntime_pybind11_state.pyd', 'vcruntime140.dll', 'msvcp140.dll'],
     runtime_tmpdir=None,
     console=False,
     disable_windowed_traceback=False,
