@@ -14,7 +14,7 @@ from __future__ import annotations
 
 # ── Watermerk ─────────────────────────────────────────────────
 __author__    = "Richard van der Veer" 
-__version__   = "2.3.1" 
+__version__   = "2.3.2" 
 __build__     = "2026-09-03"
 __copyright__ = "© 2026 Richard van der Veer — github.com/richardvanderveer"
 __watermark__ = "RVDV-TRANSCRIBE-2026-PYTHON-TOOLS"
@@ -275,6 +275,7 @@ class ConfigManager:
         "max_speakers":  "auto",
         "diarize_model": "Nauwkeurig (aanbevolen)",
         "cpu_percent":   "75",
+        "vad_mode":      "auto",
     }
 
     def __init__(self) -> None:
@@ -543,6 +544,17 @@ MODE_LABELS = {
     "3": "Sprekerlabels",
     "2": "Tijdgestempeld",
 }
+# Gevoeligheid van de spraakdetectie (VAD) vóór transcriptie. Sommige
+# opnames (bv. met ruisonderdrukking/automatische niveauregeling op het
+# opnameapparaat) hebben een erg vlak volumeniveau, waardoor de standaard-
+# VAD echte spraak als stilte beoordeelt en grote stukken audio overslaat
+# (zichtbaar als ontbrekende stukken in het transcript). Deze instelling
+# maakt dat aanpasbaar zonder dat de gebruiker een vad_mode hoeft te kennen.
+VAD_LABELS = {
+    "auto":     "Automatisch (aanbevolen)",
+    "gevoelig": "Gevoelig (bij zachte/vlakke opnames)",
+    "uit":      "Uit (transcribeer alles, ook stiltes)",
+}
 
 SPEAKER_TIPS = """Tips voor een optimaal resultaat
 
@@ -580,7 +592,8 @@ class TranscribeWorker:
                  diarize_model: str,
                  on_progress: ProgressCallback,
                  on_result: ResultCallback,
-                 cpu_threads: int = 0) -> None:
+                 cpu_threads: int = 0,
+                 vad_mode: str = "auto") -> None:
         self.input_path    = input_path
         self.language      = language
         self.model         = model
@@ -593,6 +606,8 @@ class TranscribeWorker:
         # 0 = laat faster-whisper/ctranslate2 zelf de default kiezen
         # (zie _resolve_cpu_threads voor hoe de GUI dit invult).
         self.cpu_threads   = cpu_threads
+        # "auto" | "gevoelig" | "uit" — zie VAD_LABELS hierboven.
+        self.vad_mode      = vad_mode
         self._thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
 
@@ -665,16 +680,26 @@ class TranscribeWorker:
         lang = None if self.language == "auto" else self.language
         detected_lang = self.language
         try:
-            # Modus 3: vad_filter UIT + word_timestamps AAN
-            # Pyannote doet segmentatie op stemkenmerken per woord
-            use_vad = (self.output_mode != "3")
+            # Modus 3: vad_filter altijd UIT + word_timestamps AAN
+            # (Pyannote doet segmentatie op stemkenmerken per woord.)
+            # Voor modus 1/2/4 is de VAD-gevoeligheid instelbaar via
+            # self.vad_mode: "uit" schakelt 'm ook daar uit (langzamer,
+            # transcribeert ook stiltes, maar mist gegarandeerd geen
+            # spraak), "gevoelig" verlaagt de drempel voor opnames met een
+            # vlak volumeniveau (zie VAD_LABELS hierboven voor de reden).
+            use_vad = (self.output_mode != "3") and (self.vad_mode != "uit")
+            if self.vad_mode == "gevoelig":
+                vad_params = dict(threshold=0.2, min_silence_duration_ms=300,
+                                   speech_pad_ms=400)
+            else:
+                vad_params = dict(min_silence_duration_ms=500)
             segments_gen, info = fw_model.transcribe(
                 tmp_wav,
                 language=lang,
                 beam_size=5,
                 word_timestamps=(self.output_mode in ("2", "3", "4")),
                 vad_filter=use_vad,
-                vad_parameters=dict(min_silence_duration_ms=500) if use_vad else {},
+                vad_parameters=vad_params if use_vad else {},
             )
             detected_lang = info.language
             log.info("Taal gedetecteerd: %s (%.0f%%)",
@@ -1014,6 +1039,7 @@ def _build_gui(controller: "AppController"):
     controller._lang_var          = tk.StringVar()
     controller._model_var         = tk.StringVar()
     controller._mode_var          = tk.StringVar()
+    controller._vad_var           = tk.StringVar()
     controller._max_speakers_var  = tk.StringVar()
     controller._diarize_model_var = tk.StringVar()
 
@@ -1035,6 +1061,11 @@ def _build_gui(controller: "AppController"):
     labeled_combo(card_settings, "Uitvoermodus:", controller._mode_var,
                   list(MODE_LABELS.values()),
                   MODE_LABELS["3"])
+
+    saved_vad = controller.config.get("vad_mode")
+    labeled_combo(card_settings, "Spraakdetectie:", controller._vad_var,
+                  list(VAD_LABELS.values()),
+                  VAD_LABELS.get(saved_vad, VAD_LABELS["auto"]))
 
     # Diarisatie-model is niet meer instelbaar in de GUI — altijd de
     # nauwkeurige pipeline (gaf in tests geen ander resultaat dan de
@@ -1352,6 +1383,9 @@ class AppController:
         mode_label    = (self._mode_var.get() or MODE_LABELS["3"])
         mode          = next((k for k, v in MODE_LABELS.items()
                               if v == mode_label), "3")
+        vad_label     = (self._vad_var.get() if self._vad_var else VAD_LABELS["auto"])
+        vad_mode      = next((k for k, v in VAD_LABELS.items()
+                              if v == vad_label), "auto")
         token         = self._token_var.get() if self._token_var else ""
         max_speakers  = self._parse_max_speakers()
         diarize_model = (self._diarize_model_var.get()
@@ -1364,6 +1398,7 @@ class AppController:
                         self._max_speakers_var.get()
                         if self._max_speakers_var else "auto")
         self.config.set("diarize_model", diarize_model)
+        self.config.set("vad_mode", vad_mode)
 
         cpu_percent = _parse_cpu_percent(
             self._cpu_percent_var.get() if self._cpu_percent_var else "75%")
@@ -1388,7 +1423,7 @@ class AppController:
             output_mode=mode, hf_token=token, max_speakers=max_speakers,
             diarize_model=diarize_model,
             on_progress=self._on_progress, on_result=self._on_result,
-            cpu_threads=cpu_threads,
+            cpu_threads=cpu_threads, vad_mode=vad_mode,
         )
         self._worker.start()
 
