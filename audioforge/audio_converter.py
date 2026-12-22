@@ -14,7 +14,7 @@ Transcriptie (v3.1):  stiltes zoeken met spraakdetectie (Silero VAD, offline)
 """
 # ── Watermerk ────────────────────────────────────────────────
 __author__    = "Richard van der Veer"
-__version__   = "3.1.1"
+__version__   = "3.1.2"
 __build__     = "2026-12-09"
 __copyright__ = "© 2026 Richard van der Veer — github.com/richardvanderveer"
 __watermark__ = "RVDV-AUDIOFORGE-2026-PYTHON-TOOLS"
@@ -552,6 +552,11 @@ def parse_t(txt):
         for p in parts:
             secs = secs * 60 + float(p)
     return days * 86400 + secs
+
+
+def fn_t(s):
+    """Tijd voor in bestandsnamen: 00-06-30 / 1d03-15-00."""
+    return fmt_t(s, False).replace(' ', '').replace(':', '-')
 
 
 def unique_path(p):
@@ -1174,6 +1179,8 @@ class WaveCanvas(tk.Canvas):
         st = 'normal' if app.sel else 'disabled'
         m.add_command(label='✂  Verwijder selectie          Del', state=st,
                       command=app._delete_sel)
+        m.add_command(label='💾  Selectie opslaan…', state=st,
+                      command=lambda: app._save(sel_only=True))
         m.add_command(label='▶  Selectie afspelen', state=st, command=app._play_sel)
         m.add_command(label='Selectie wissen                 Esc', state=st,
                       command=app._sel_clear)
@@ -1556,6 +1563,10 @@ class App(_Base):
         self.b_undo.pack(side='left', padx=(0, 6))
         ttk.Button(er, text='💾  Opslaan…   (Ctrl+S)', style='BA.TButton',
                    command=self._save).pack(side='right')
+        self.b_selsave = ttk.Button(er, text='💾  Selectie opslaan…', style='BW.TButton',
+                                    command=lambda: self._save(sel_only=True))
+        self.b_selsave.pack(side='right', padx=(0, 6))
+        self.b_selsave.configure(state='normal' if self.sel else 'disabled')
 
         sr_ = tk.Frame(ed, bg=T['SURF']); sr_.pack(fill='x', padx=8, pady=(2, 4))
         tk.Label(sr_, text='Selectie  van', bg=T['SURF'], fg=T['FG']).pack(side='left')
@@ -1574,7 +1585,8 @@ class App(_Base):
                           'klik = startpunt · muiswiel = zoom · Shift+wiel = schuiven · '
                           'rechtsklik = menu.\n'
                           'Verwijderen gebeurt eerst alleen hier in AudioForge (rode streepjes = knippunten). '
-                          'Pas bij Opslaan wordt het bestand geschreven; dezelfde naam kiezen = overschrijven.',
+                          'Opslaan = hele bewerkte opname (zelfde naam = overschrijven); '
+                          'Selectie opslaan = alleen het geselecteerde stuk.',
                  bg=T['SURF'], fg=T['FGD'], justify='left',
                  font=('Segoe UI', 8)).pack(anchor='w', padx=8, pady=(0, 8))
 
@@ -1684,7 +1696,7 @@ class App(_Base):
     def _fmt_changed(self):
         fmt = self.v_fmt.get()
         self.cb_br.configure(state='readonly' if fmt == 'MP3' else 'disabled')
-        self.b_c1.configure(text=f'Geselecteerde → {fmt}')
+        self.b_c1.configure(text=f'Dit bestand → {fmt}')
         self.b_c2.configure(text=f'Alle bestanden → {fmt}')
         self.b_c3.configure(text=f'Samenvoegen tot {fmt}')
 
@@ -1967,6 +1979,10 @@ class App(_Base):
         else:
             self.v_selinfo.set('—')
             self.v_cs.set(''); self.v_ce.set('')
+        try:
+            self.b_selsave.configure(state='normal' if self.sel else 'disabled')
+        except (AttributeError, tk.TclError):
+            pass
         self.mm.draw_full()
 
     def _sel_clear(self):
@@ -2164,21 +2180,28 @@ class App(_Base):
                  'Nog niet opgeslagen — Ctrl+Z = terug, Ctrl+S = opslaan.')
 
     # ── opslaan ───────────────────────────────────────────────────────────────
-    def _save(self):
+    def _save(self, sel_only=False):
         f = self.cur_file()
         if not f or not self.keep:
             messagebox.showinfo('Opslaan', 'Selecteer eerst een bestand.'); return
         if self._job:
             messagebox.showinfo('Bezig', 'Er loopt al een bewerking.'); return
+        if sel_only and not self.sel:
+            messagebox.showinfo('Selectie opslaan',
+                                'Sleep eerst in de audiogolf om een stuk te selecteren.'); return
         src_dir, name = os.path.split(f['path'])
         ext = os.path.splitext(name)[1].lower()
+        if sel_only:
+            a, b = self.sel
+            name = f'{os.path.splitext(name)[0]}_{fn_t(a)}_{fn_t(b)}{os.path.splitext(name)[1]}'
         types = [(f'Zelfde formaat ({ext})', f'*{ext}')]
         for lbl, x in (('MP3', '.mp3'), ('WAV', '.wav'), ('FLAC', '.flac')):
             if x != ext:
                 types.append((lbl, f'*{x}'))
         types.append(('Alle bestanden', '*.*'))
         out = filedialog.asksaveasfilename(
-            title='Bewerkte audio opslaan', initialdir=src_dir, initialfile=name,
+            title=('Selectie opslaan' if sel_only else 'Bewerkte audio opslaan'),
+            initialdir=src_dir, initialfile=name,
             defaultextension=ext, filetypes=types)
         if not out:
             return
@@ -2203,7 +2226,10 @@ class App(_Base):
                 enc = ['-c:a', 'libmp3lame', '-b:a', '64k']
             enc = ['-af', opt_af, '-ac', '1', '-ar', str(VAD_SR), *enc]
         want_csv = self.v_csv.get()
-        segs = [list(x) for x in self.keep]
+        segs = (keep_src(self.keep, *self.sel) if sel_only
+                else [list(x) for x in self.keep])
+        if not segs:
+            messagebox.showerror('Opslaan', 'De selectie is leeg.'); return
         path, codec = f['path'], f['codec']
         saved_keep = [list(x) for x in self.keep]
 
@@ -2227,14 +2253,14 @@ class App(_Base):
                 self._st(f'✓  Opgeslagen (overschreven): {os.path.basename(out)}'
                          + (f'  (geoptimaliseerd: {mode.split(" (")[0].lower()})' if opt else ''))
             else:
-                if self.cur_file() is f and self.keep == saved_keep:
+                if not sel_only and self.cur_file() is f and self.keep == saved_keep:
                     self._saved_keep = [list(x) for x in saved_keep]
                     self._edits_changed(redraw=False)
                 idx = next((i for i, x in enumerate(self.files) if x is f), None)
                 self._add_paths([out], after_idx=idx)
                 self._st(f'✓  Opgeslagen: {out}'
                          + (f'  (geoptimaliseerd: {mode.split(" (")[0].lower()})' if opt else ''))
-        self._run_job('Opslaan', work, ok)
+        self._run_job('Selectie opslaan' if sel_only else 'Opslaan', work, ok)
 
     # ── afspelen ──────────────────────────────────────────────────────────────
     def _play_from(self, off, end=None):
